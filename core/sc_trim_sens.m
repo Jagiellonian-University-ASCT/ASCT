@@ -1,5 +1,10 @@
-function senstrimmed = sc_trim_sens(chan_labels, chanstruct)
+function senstrimmed = sc_trim_sens(chan_labels, chanstruct, unlocatedLabels)
 % Select channels and supplement missing metadata in digitized EEG locations.
+% Keep labels in unlocatedLabels even when the EEG template has no coordinates.
+
+if nargin < 3
+    unlocatedLabels = {};
+end
 
 if ischar(chanstruct) || (isstring(chanstruct) && isscalar(chanstruct))
     saved = load(chanstruct);
@@ -23,6 +28,9 @@ senstrimmed.unit = senstempl.unit;
 senstrimmed.type = senstempl.type;
 
 for channel = 1:numel(chan_labels)
+    if isempty(chan_labels{channel})
+        continue
+    end
     sensor = find(strcmpi(chan_labels{channel}, senstempl.label), 1);
     if isempty(sensor) && isEEG && requestedFiducials(channel) ~= ""
         matches = find(sensorFiducials == requestedFiducials(channel));
@@ -31,6 +39,13 @@ for channel = 1:numel(chan_labels)
         end
     end
     if isempty(sensor)
+        if isEEG && any(strcmpi(chan_labels{channel}, unlocatedLabels))
+            senstrimmed.label{channel,1} = chan_labels{channel};
+            senstrimmed.chanpos(channel,:) = [NaN NaN NaN];
+            senstrimmed.elecpos(channel,:) = [NaN NaN NaN];
+            senstrimmed.chantype{channel,1} = 'unknown';
+            senstrimmed.chanunit{channel,1} = 'unknown';
+        end
         continue
     end
 
@@ -61,7 +76,8 @@ types = channelMetadata(sens, 'chantype', numSensors);
 isFiducial = fiducials ~= "";
 needsEEGType = strcmpi(types, 'unknown') & ~isFiducial;
 if any(needsEEGType)
-    types(needsEEGType & ismember(upper(strip(string(sens.label(:)))), eegLabels())) = "eeg";
+    labels = upper(strip(labelStrings(sens.label)));
+    types(needsEEGType & labels ~= "" & ismember(labels, eegLabels())) = "eeg";
 end
 % Anatomical fiducials can be mislabeled as EEG in older digitizations.
 types(isFiducial) = "fid";
@@ -106,10 +122,20 @@ end
 
 
 function names = fiducialNames(labels)
-labels = regexprep(lower(string(labels(:))), '[\s_-]+', '');
+labels = regexprep(lower(labelStrings(labels)), '[\s_-]+', '');
 names = strings(size(labels));
 names(ismember(labels, ["nas", "nasion", "nz"])) = "nas";
 names(ismember(labels, ["lpa", "ilpa", "leftpreauricular"])) = "lpa";
 names(ismember(labels, ["rpa", "irpa", "rightpreauricular"])) = "rpa";
 names(ismember(labels, ["inion", "in"])) = "inion";
+end
+
+
+function labels = labelStrings(labels)
+labels = labels(:);
+if iscell(labels)
+    % Unmatched channels in older sensor structs can leave numeric [] cells.
+    labels(cellfun(@isempty, labels)) = {''};
+end
+labels = string(labels);
 end

@@ -146,38 +146,43 @@ if rc.lambdaScan  % lambda estimation mode. run sc_lambdaScan script instead of 
 end
 end
 
-for i = 1 : size(mixing,2)
-    tlck.avg = mixing(:,i);
+% Localize only components retained in the ICLOC output.
+brain_IC = besticdata.brain_ic;
+if islogical(brain_IC)
+    brain_IC = find(brain_IC);
+end
+localized = cell(1, numel(brain_IC));
+for component = 1:numel(brain_IC)
+    ic = brain_IC(component);
+    tlck.avg = mixing(:,ic);
     if strcmp(loc.norm, 'lambda')  %unitary lambda for all subjects
         cfg.mne.lambda  = loc.lambda;  %either lambda or snr
     end
     if strcmp(loc.norm, 'cov')      %indiv cov matrix
         % estimate noise lev of the current component
-        cfg.mne.snr = sqrt( mean( (mixing(:,i) - mean( mixing(:,i) ) ).^2 ) )/loc.noiseLev;
-        noisevec(i) = cfg.mne.snr;
+        cfg.mne.snr = sqrt(mean((tlck.avg - mean(tlck.avg)).^2)) / loc.noiseLev;
     end
-    sourceloc(i) = ft_sourceanalysis(cfg, tlck);
-end
-
-% add some relevant fields
-for i = 1:size(mixing,2)   
-    sourceloc(i).icscaling  = icscaling(i);
-    sourceloc(i).time = i;
+    source = rmfield(ft_sourceanalysis(cfg, tlck), 'cfg');
+    source.icscaling = icscaling(ic);
+    source.time = ic;  % Stage 9 matches this to the original ICA component index.
     if strcmp(loc.norm, 'cov')
-        sourceloc(i).snr  = noisevec(i);
+        source.snr = cfg.mne.snr;
     end
-    if isfield(sourceloc(i),'tri'),            sourceloc(i).tri            = sourceloc(i).tri;            end
-    if isfield(sourceloc(i),'brainstructure'), sourceloc(i).brainstructure = sourceloc(i).brainstructure; end
-    if isfield(sourceloc(i),'brainstructurelabel'), sourceloc(i).brainstructurelabel = sourceloc(i).brainstructurelabel; end   
+    localized{component} = source;
 end
 
-% choosing only brain components
-brain_IC = data_ica2.ICA.iter(data_ica2.ICA.best_iter.index).brain_ic;   %FIXME - cut nonbrain before calculations
+if isempty(localized)
+    data_icloc = struct([]);
+else
+    data_icloc = [localized{:}];
+end
 
-data_icloc_tmp = sourceloc(brain_IC);
-% data_icloc_tmp = rmfield(data_icloc_tmp,'cfg');
-data_icloc = rmfield(data_icloc_tmp,'cfg');
-
+% Omit avg.noisecov from saved ICLOC files because it appears unused downstream.
+for i = 1:numel(data_icloc)
+    if isfield(data_icloc(i), 'avg') && isfield(data_icloc(i).avg, 'noisecov')
+        data_icloc(i).avg = rmfield(data_icloc(i).avg, 'noisecov');
+    end
+end
 
 disp(['DS: ' dsname ' - saving ICLOC data']);
 if rc.saveCompress

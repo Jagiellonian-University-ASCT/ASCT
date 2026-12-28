@@ -5,6 +5,8 @@
 # Set MRI_ROOT below, or run from the main directory containing subjects.
 
 ASCTDIR="/mnt/devv/ASCT"
+WORKBENCHDIR="/opt/workbench/bin_linux64"
+
 FS_IMAGE="freesurfer/freesurfer:8.2.0"
 FS_LICENSE='/opt/freesurfer/license/.license'
 FS_THREADS=28
@@ -12,7 +14,7 @@ POSTFS="/opt/MATbox/fieldtrip/bin"
 MRI_ROOT=""  # Empty: current directory. Or set /path/to/rc.expFolder/rc.mriRawFolder.
 
 ### DO NOT EDIT BELOW
-export PATH="/opt/workbench/bin_linux64:$PATH"
+export PATH="$WORKBENCHDIR:$PATH"
 set -u
 shopt -s nullglob
 start=$(date +%s)
@@ -42,6 +44,7 @@ docker_fs() {
     local program="$1"
     shift
     docker run --rm --cpus="$FS_THREADS" --shm-size=8g \
+        --user "$(id -u):$(id -g)" --workdir /tmp -e HOME=/tmp \
         --mount "type=bind,src=$BASEDIR,dst=$BASEDIR" \
         --mount "type=bind,src=$SUBJECTS_DIR,dst=/subjects" \
         --mount "type=bind,src=$FS_LICENSE,dst=/license.txt,readonly" \
@@ -49,11 +52,6 @@ docker_fs() {
         --entrypoint "$program" "$FS_IMAGE" "$@"
 }
 
-# recon-all in this image accesses /root. Run it as the container's default
-# user, then restore host ownership before creating progress markers/PostFS.
-fix_subject_ownership() {
-    docker_fs chown -R "$(id -u):$(id -g)" "$INDSUBJECT_DIR"
-}
 
 # PostFS stays on the host for wb_command. Only its two FreeSurfer commands
 # run in Docker. These simple binaries can run as the host user in /tmp,
@@ -201,16 +199,9 @@ for FULLFILE in "${FULLFILES[@]}"; do
         echo "$(date '+%Y-%m-%d %H:%M:%S') RECON $PHASE" >> "$LOGFILE"
         if docker_fs recon-all "-$PHASE" -openmp "$FS_THREADS" \
             -subjid "$SUBJECTNAME" >> "$LOGFILE" 2>&1; then
-            if ! fix_subject_ownership >> "$LOGFILE" 2>&1; then
-                echo "Could not restore ownership for $SUBJECTNAME; see $LOGFILE" >&2
-                failed=$((failed+1))
-                subject_failed=1
-                break
-            fi
             mkdir -p "$INDSUBJECT_DIR/scripts"
             touch "$MARKER"
         else
-            fix_subject_ownership >> "$LOGFILE" 2>&1 || true
             echo "$PHASE failed for $SUBJECTNAME; see $LOGFILE" >&2
             failed=$((failed+1))
             subject_failed=1
