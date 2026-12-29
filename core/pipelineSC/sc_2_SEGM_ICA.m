@@ -69,6 +69,8 @@ if exist('begId') && exist('endId')
     end
 end
 
+poolobj
+
 parfor ds =  1 : length(infile)
     if isempty(infile{ds})
         error(['There is no data in infile(',num2str(ds),').' ] );
