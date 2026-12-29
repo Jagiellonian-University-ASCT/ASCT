@@ -1,9 +1,9 @@
 function [] = sc_plot_realign(headmodel, sourcemodel, sens, file2save)
 
 if isempty(file2save)
-    gcf = figure('Visible', 'on');  % show only when called without saving
+    hFig = figure('Visible', 'on');  % show only when called without saving
 else
-    gcf = figure('Visible', 'off');
+    hFig = figure('Visible', 'off');
 end
 
 ft_plot_headmodel(headmodel, 'facecolor', 'cortex', 'edgecolor', 'none'); alpha 0.2; camlight;
@@ -17,8 +17,8 @@ ft_plot_sens(sens, 'label', 'on', 'elecshape', 'disc');
 
 
 if ~isempty(file2save)
-    set(gcf, 'CreateFcn', 'set(gcbo,''Visible'',''on'')');  % save invisible fig with enabled visibility
-    savefig(gcf, file2save)
-
+    set(hFig, 'CreateFcn', 'set(gcbo,''Visible'',''on'')');  % save invisible fig with enabled visibility
+    savefig(hFig, file2save);
+    close(hFig);
 end
 
