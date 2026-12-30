@@ -131,6 +131,7 @@ if ~isfield(ar, 'muscHP'); ar.muscHP = 35; end
 if ~isfield(ar, 'muscLP'); ar.muscLP = 50; end
 if ~isfield(ar, 'ica_movAver'); ar.ica_movAver = 0; end
 
+%restored
 if ~isfield(ar, 'varIQR_down'); ar.varIQR_down = ar.varIQR/10; end
 if ~isfield(ar, 'temp_trim_trial_frac'); ar.temp_trim_trial_frac = 0.0; end
 
