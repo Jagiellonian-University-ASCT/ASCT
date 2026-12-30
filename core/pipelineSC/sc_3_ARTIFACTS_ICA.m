@@ -110,6 +110,8 @@ end
 
 disp ('Calculating variance of channels and trials for:');
 
+trim_frac = ar.temp_trim_trial_frac;
+
 for ds = 1 : length(data_all_segm)
 
     disp (['DS: ', num2str(ds), '/' num2str(length(data_all_segm))]);
@@ -130,7 +132,7 @@ for ds = 1 : length(data_all_segm)
     % end
     for tr = 1 : length( data_all_segm(ds).trial )
         dat = data_all_segm(ds).trial{tr}(meegchan_unc , : );
-        var_uncorr_chantrial_ds(:,tr) = std(dat, [], 2, 'omitnan').^2;
+        var_uncorr_chantrial_ds(:,tr) = std(dat(:, round(length(dat)*trim_frac)+1:end-round(length(dat)*trim_frac)), [], 2, 'omitnan').^2;
     end
 
     if ar.chWorstFraction  % use only a worst (hihest variance) half of trials to estimate chan value. good for datasets with parial electrode failures (like sleep)
@@ -158,7 +160,7 @@ for ds = 1 : length(data_all_segm)
         for tr = 1 : length( data_all_segm_eogcorr(ds).trial )
             % calculating variance for each channel for each subject
             dat = data_all_segm_eogcorr(ds).trial{tr};
-            var_eogcor_chantrial_ds(: , tr) = std(dat, [], 2, 'omitnan').^2;
+            var_eogcor_chantrial_ds(: , tr) = std(dat(:, round(length(dat)*trim_frac)+1:end-round(length(dat)*trim_frac)), [], 2, 'omitnan').^2;
         end
 
         if ar.chWorstFraction  % use only a worst (hihest variance) half of trials to estimate chan value. good for datasets with parial electrode failures (like sleep)
@@ -339,7 +341,7 @@ writematrix(REPORT_ch, fullfile(saveFolder, '_REPORT_ch.txt'));
 
 % TRIAL VARIANCE
 
-th_fac = 0.1;
+th_fac = ar.varIQR_down;
 
 for ds = 1 : length(data_all_arj)
 
@@ -360,13 +362,13 @@ for ds = 1 : length(data_all_arj)
 
 
         varcr_chan_ds = mean(var_eogcor_chantrial_ds,1);  %average by chans
-        [iqr_trial, q3_trial] = sc_iqr(varcr_chan_ds);
-        varcr_trial_iqrth = q3_trial + ar.varIQR * iqr_trial;
+        [iqr_trial, q1_trial, q3_trial] = sc_iqr(varcr_chan_ds);
+        varcr_trial_iqrth = q3_trial + ar.varIQR_up * iqr_trial;
 
         cfg = [];
-        cfg.trials = find( ((th_fac * iqr_trial) < varcr_chan_ds) & ...
+        cfg.trials = find( ((q1_trial - th_fac * iqr_trial) < varcr_chan_ds) & ...
             (varcr_chan_ds <= varcr_trial_iqrth) );
-        removedtr = find( ((th_fac * iqr_trial) >= varcr_chan_ds) | ...
+        removedtr = find( ((q1_trial - th_fac * iqr_trial) >= varcr_chan_ds) | ...
             (varcr_chan_ds > varcr_trial_iqrth) );
 
         data_all_arj(ds) = ft_selectdata(cfg, data_all_arj(ds) );
@@ -618,7 +620,7 @@ for  ds = 1 : length(data_all_arj)
 
             fprintf(fid,'REMOVED TRIALS (%d/%d; %.1f%%)', REPORT.trial(ds).ntr_rmv, REPORT.trial(ds).ntr_pre, REPORT.trial(ds).rmv_per);
             fprintf(fid,'\n');
-            fprintf(fid,'  %d trial(s) removed due to VARIANCE (iqr=%d)', numel(REPORT.trial(ds).rmv_tr_var), ar.varIQR);
+            fprintf(fid,'  %d trial(s) removed due to VARIANCE (iqr=%d)', numel(REPORT.trial(ds).rmv_tr_var), ar.varIQR_up);
             fprintf(fid,'\n');
             i=1;
             for inds = REPORT.trial(ds).rmv_tr_var

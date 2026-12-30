@@ -131,6 +131,8 @@ if ~isfield(ar, 'muscHP'); ar.muscHP = 35; end
 if ~isfield(ar, 'muscLP'); ar.muscLP = 50; end
 if ~isfield(ar, 'ica_movAver'); ar.ica_movAver = 0; end
 
+if ~isfield(ar, 'varIQR_down'); ar.varIQR_down = ar.varIQR_up/10; end
+if ~isfield(ar, 'temp_trim_trial_frac'); ar.temp_trim_trial_frac = 0.0; end
 
 if ~isfield(ica, 'ICA_method'); ica.ICA_method = 'fastica'; end
 if ~isfield(ica, 'approach'); ica.approach = 'defl'; end

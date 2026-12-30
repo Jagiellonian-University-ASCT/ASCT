@@ -8,9 +8,16 @@ clear data_all_prep data_all_prep_eogcorr data_all_prep_ses
 clear data_all_segm data_all_segm_eogcorr data_all_segm_ses data_all_segm_ses_eogcorr data_all_segm_cnt
 clear data_segm data_segm_eogcorr
 
-loadFolder = fullfile(rc.analysisFolder, '1_PREPROCESSED');
-if ~isfolder(loadFolder)
-    error('ASCT:MissingPreprocessedFolder', 'Preprocessed folder not found: %s', loadFolder);
+poolobj
+
+parfor ds =  1 : length(infile)
+    if isempty(infile{ds})
+        error(['There is no data in infile(',num2str(ds),').' ] );
+    else
+        disp(strcat(' [', num2str( round( 100 * ds / length(infile) ) ), '%] Loading DS', num2str(ds), ' - ', infile{ds}, ' file - prep data') );
+        datatmp = load(infile{ds});
+        data_all_prep(ds) = datatmp.data_prep;
+    end
 end
 
 switch rc.dataFormat
