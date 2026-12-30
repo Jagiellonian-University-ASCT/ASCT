@@ -4,13 +4,13 @@
 # USAGE: bash FS-recon-local.sh
 # Set MRI_ROOT below, or run from the main directory containing subjects.
 
-ASCTDIR="/mnt/devv/Exp/dyslX_aa/ASCT"
+ASCTDIR="/mnt/devv/ASCT"
 FREESURFER_HOME="/opt/freesurfer/7.4.1"  # Set your installed FreeSurfer directory.
 FS_LICENSE='/opt/freesurfer/license/.license'
 FS_THREADS=28
 POSTFS="/opt/MATbox/fieldtrip/bin"
 WORKBENCH_BIN="/opt/workbench/bin_linux64"
-MRI_ROOT="/mnt/devv/Exp/dyslX_aa/mristuff"  # Empty: current directory. Or set /path/to/rc.expFolder/rc.mriRawFolder.
+MRI_ROOT=""  # Empty: current directory. Or set /path/to/rc.expFolder/rc.mriRawFolder.
 
 ### DO NOT EDIT BELOW
 set -u

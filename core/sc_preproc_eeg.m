@@ -36,12 +36,23 @@ chantype = chantype';
 
 %% ensuring proper electrodes locations 
 
+unlocatedLabels = {};
+if strcmp(rc.dataFormat, 'bdf')
+    if isfield(chan, 'elec')
+        unlocatedLabels = data_eog.label(chan.elec);
+    end
+    if isfield(chan, 'ref')
+        referenceLabels = data_eog.label(chan.ref);
+        unlocatedLabels = [unlocatedLabels(:); referenceLabels(:)];
+    end
+end
+
 if ~isfield(chan, 'sensMatFile') || isempty(chan.sensMatFile)
     % no elecmat specified, use standard adult MNI template
     warning('header locations disregarded, 10-20 MNI template used instead');
     tmpsens = load('elec_1005_mni.mat');
     mnisens = tmpsens.sens;
-    data_eog.hdr.elec = sc_trim_sens(data_eog.label, mnisens);
+    data_eog.hdr.elec = sc_trim_sens(data_eog.label, mnisens, unlocatedLabels);
 elseif strcmp(chan.sensMatFile, 'use_header')
     % force to use header information
     warning("Electrode location forced to be read from the header. Ensure if they are expressed in MNI coordiantes!");
@@ -57,7 +68,7 @@ else
     disp('Elecmat file for sensor locations is to be used. Ensure MNI coord system in that file!');
     tmpsens = load(chan.sensMatFile);
     mnisens = tmpsens.sens;
-    data_eog.hdr.elec = sc_trim_sens(data_eog.label, mnisens);
+    data_eog.hdr.elec = sc_trim_sens(data_eog.label, mnisens, unlocatedLabels);
 end
 
 if isfield(data_eog, 'elec'); data_eog = rmfield(data_eog, 'elec'); end   % removing as redundant
@@ -247,6 +258,11 @@ end
 
 % saving sensors - same for all ds
 sens = data_prep.hdr.elec;
+if strcmp(rc.dataFormat, 'bdf') && exist('mnisens', 'var')
+    % The standalone geometry is used for MRI realignment and scalp plotting.
+    hasLocation = ~cellfun(@isempty, sens.label(:)) & all(isfinite(sens.chanpos), 2);
+    sens = sc_trim_sens(sens.label(hasLocation), sens);
+end
 save(fullfile(saveFolder, 'sensors.mat'), 'sens')
 
 end
