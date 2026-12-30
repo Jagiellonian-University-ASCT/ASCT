@@ -22,20 +22,24 @@ end
 simulated = any(strcmp(rc.dataFormat, {'itab-sim', 'syn-sim'}));
 useEogCorrection = rc.eeg && (~isempty(chan.eog) || ~isempty(chan.addMockEOG));
 plotFolder = fullfile(saveFolder, 'chanvar');
+trialPlotFolder = fullfile(saveFolder, 'trialvar');
 if ~simulated && ~isfolder(plotFolder)
     mkdir(plotFolder);
+end
+if ~simulated && ~isfolder(trialPlotFolder)
+    mkdir(trialPlotFolder);
 end
 
 results = cell(numel(infile), 1);
 if rc.useParallel > 0
     numWorkers = rc.useParallel;
     parfor (ds = 1:numel(infile), numWorkers)
-        results{ds} = rejectAndSave(infile{ds}, saveFolder, plotFolder, ...
+        results{ds} = rejectAndSave(infile{ds}, saveFolder, plotFolder, trialPlotFolder, ...
             rc, ar, simulated, useEogCorrection);
     end
 else
     for ds = 1:numel(infile)
-        results{ds} = rejectAndSave(infile{ds}, saveFolder, plotFolder, ...
+        results{ds} = rejectAndSave(infile{ds}, saveFolder, plotFolder, trialPlotFolder, ...
             rc, ar, simulated, useEogCorrection);
     end
 end
@@ -52,7 +56,8 @@ if isempty(results) || all(cellfun(@(result) ~isempty(result.rejectionReason), r
     error('ASCT:NoArtifactFreeDatasets', 'No datasets remain after Stage 2 artifact rejection.');
 end
 
-function result = rejectAndSave(segmFile, saveFolder, plotFolder, rc, ar, simulated, useEogCorrection)
+function result = rejectAndSave(segmFile, saveFolder, plotFolder, trialPlotFolder, ...
+        rc, ar, simulated, useEogCorrection)
     loaded = load(segmFile, 'data_segm');
     data = loaded.data_segm;
     clear loaded
@@ -145,8 +150,11 @@ function result = rejectAndSave(segmFile, saveFolder, plotFolder, rc, ar, simula
     trialVariance = mean(decisionVariance(~badChannels, :), 1);
     clear decisionVariance
     [spread, lowerQuartile, upperQuartile] = sc_iqr(trialVariance);
-    keep = (lowerQuartile - ar.varIQR_down * spread < trialVariance) & ...
-        (trialVariance <= upperQuartile + ar.varIQR * spread);
+    lowerThreshold = lowerQuartile - ar.varIQR_down * spread;
+    upperThreshold = upperQuartile + ar.varIQR * spread;
+    keep = lowerThreshold < trialVariance & trialVariance <= upperThreshold;
+    plotTrialVariance(trialPlotFolder, result.name, trialVariance, keep, ...
+        [lowerQuartile upperQuartile], [lowerThreshold upperThreshold]);
     result.trial.rmv_tr_var = reshape(find(~keep), 1, []);
     result.trial.ntr_var = numel(result.trial.rmv_tr_var);
     result.varianceIqr = (trialVariance(~keep) - upperQuartile) / spread;
@@ -278,6 +286,98 @@ function [data, removed] = rejectMarkedTrials(cfg, data)
         data = ft_rejectartifact(cfg, data);
         removed = ~ismember(before, data.sampleinfo, 'rows');
     end
+end
+
+function plotTrialVariance(folder, name, variance, keep, quartiles, thresholds)
+    hFig = figure('Visible', 'off', 'Color', 'white', 'Position', [100 100 1300 820]);
+    cleanup = onCleanup(@() close(hFig));
+    layout = tiledlayout(hFig, 2, 1, 'TileSpacing', 'compact', 'Padding', 'compact');
+    title(layout, ['Trial variance in ' name], 'Interpreter', 'none');
+
+    finite = isfinite(variance);
+    histAxes = nexttile(layout);
+    hold(histAxes, 'on');
+    if any(finite)
+        [~, edges] = histcounts(variance(finite), 'BinMethod', 'fd');
+        centers = (edges(1:end-1) + edges(2:end)) / 2;
+        passed = histcounts(variance(finite & keep), edges);
+        rejected = histcounts(variance(finite & ~keep), edges);
+        bars = bar(histAxes, centers, [passed(:) rejected(:)], 1, 'stacked', 'EdgeColor', 'white');
+        bars(1).FaceColor = [0.16 0.45 0.57];
+        bars(2).FaceColor = [0.76 0.25 0.16];
+        legend(histAxes, bars, {'Passed variance check', 'Rejected'}, 'Location', 'best');
+    end
+    title(histAxes, sprintf('%d / %d trials rejected by variance (%d nonfinite)', ...
+        nnz(~keep), numel(variance), nnz(~finite)));
+    ylabel(histAxes, 'Trials');
+    grid(histAxes, 'on');
+
+    iqrAxes = nexttile(layout);
+    hold(iqrAxes, 'on');
+    trialStrip = 0.29 + 0.06 * mod(7 * (1:numel(variance)), 11) / 10;
+    scatter(iqrAxes, variance(finite & keep), trialStrip(finite & keep), ...
+        13, [0.16 0.45 0.57], 'filled');
+    scatter(iqrAxes, variance(finite & ~keep), trialStrip(finite & ~keep), ...
+        13, [0.76 0.25 0.16], 'filled');
+    spread = diff(quartiles);
+    fences = quartiles + [-3 3] * spread;
+    if all(isfinite(quartiles)) && any(finite)
+        med = median(variance(finite));
+        inside15 = variance(finite & variance >= quartiles(1) - 1.5 * spread & ...
+            variance <= quartiles(2) + 1.5 * spread);
+        inside3 = variance(finite & variance >= fences(1) & variance <= fences(2));
+        ink = [0.14 0.21 0.29];
+        purple = [0.47 0.32 0.63];
+        if ~isempty(inside15)
+            errorbar(iqrAxes, med, 1, med - min(inside15), max(inside15) - med, ...
+                'horizontal', 'Color', ink, 'LineWidth', 1.6);
+        end
+        patch(iqrAxes, quartiles([1 2 2 1]), [0.87 0.87 1.13 1.13], [0.86 0.93 0.96], ...
+            'EdgeColor', ink, 'LineWidth', 1.4);
+        plot(iqrAxes, [med med], [0.87 1.13], 'Color', ink, 'LineWidth', 1.8);
+        if ~isempty(inside3)
+            errorbar(iqrAxes, med, 0.55, med - min(inside3), max(inside3) - med, ...
+                'horizontal', 'Color', purple, 'LineWidth', 1.6);
+        end
+        title(iqrAxes, sprintf('Q1 %.4g | Median %.4g | Q3 %.4g | IQR %.4g', ...
+            quartiles(1), med, quartiles(2), spread));
+    else
+        title(iqrAxes, 'Quartiles unavailable');
+    end
+    ylim(iqrAxes, [0.25 1.42]);
+    yticks(iqrAxes, [0.55 1]);
+    yticklabels(iqrAxes, {'3 x IQR', '1.5 x IQR'});
+    xlabel(iqrAxes, 'Mean channel variance per trial (signal units squared)');
+    grid(iqrAxes, 'on');
+
+    if isfinite(thresholds(1))
+        xline(histAxes, thresholds(1), '--', sprintf('Lower cutoff %.4g', thresholds(1)), ...
+            'LabelOrientation', 'horizontal');
+        xline(iqrAxes, thresholds(1), '--');
+    end
+    if isfinite(thresholds(2))
+        xline(histAxes, thresholds(2), '--', sprintf('Upper cutoff %.4g', thresholds(2)), ...
+            'LabelOrientation', 'horizontal', 'LabelHorizontalAlignment', 'left');
+        xline(iqrAxes, thresholds(2), '--');
+    end
+    if all(isfinite(fences))
+        xline(iqrAxes, fences(1), ':', sprintf('Q1 - 3 x IQR = %.4g', fences(1)), ...
+            'Color', [0.47 0.32 0.63], 'LabelOrientation', 'horizontal');
+        xline(iqrAxes, fences(2), ':', sprintf('Q3 + 3 x IQR = %.4g', fences(2)), ...
+            'Color', [0.47 0.32 0.63], 'LabelOrientation', 'horizontal', ...
+            'LabelHorizontalAlignment', 'left');
+    end
+    limits = [variance(finite) thresholds(isfinite(thresholds)) fences(isfinite(fences))];
+    if ~isempty(limits)
+        margin = 0.05 * (max(limits) - min(limits));
+        if margin == 0
+            margin = 0.05 * max(1, abs(limits(1)));
+        end
+        limits = [min(limits) - margin max(limits) + margin];
+        xlim(histAxes, limits);
+        xlim(iqrAxes, limits);
+    end
+    print(hFig, fullfile(folder, [name '_trialvar.png']), '-dpng', '-r130');
 end
 
 function plotChannelVariance(result, folder, multiplier)
